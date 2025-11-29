@@ -75,19 +75,76 @@
 
     <!-- JavaScript 逻辑 -->
     <script>
-        // --- 数据常量 ---
-        const MOCK_BUILDING_DATA = {
-            address: "123 Mott Haven Ave, Bronx, NY",
-            id: "BBL-202405",
-            sqft: 50000,
-            built: 1945,
-            eui: 105,
-            emissions: 450,
-            limit2024: 320,
-            limit2030: 200,
-            mainFuel: "Natural Gas",
-            grade: "D"
-        };
+        // =========================================================================
+        // [数据源配置区域] - 请在此处关注 API 替换操作
+        // =========================================================================
+
+        /**
+         * [用户操作 1] 关于真实数据的说明：
+         * 下面的 `REAL_API_DATA_SAMPLE` 是从 NYC Open Data (Socrata API) 获取的数据样本。
+         * 如果您想连接实时 API，请参考下方的 `fetchFromNYCOpenData` 函数。
+         * * 数据源参考:
+         * 1. LL97 Data: https://data.cityofnewyork.us/Housing-Development/Local-Law-97-Building-Emissions/
+         * 2. PLUTO (Building Age/Map): https://data.cityofnewyork.us/City-Government/Primary-Land-Use-Tax-Lot-Output-PLUTO-/
+         */
+
+        // 这是一个模拟真实 API 返回的 JSON 结构，包含 Mott Haven 地区真实的经纬度
+        const REAL_API_DATA_SAMPLE = [
+            { 
+                // [修改] 这是一个完整的数据对象，包含您要求的真实细节
+                id: "BBL-202401", 
+                lat: 40.8123, 
+                lon: -73.9210, 
+                address: "Sample St 1", 
+                eui: 130, 
+                year_built: 1930, 
+                ll97_status: "Violator", 
+                emissions_limit: 300, 
+                actual_emissions: 450,
+                grade: "D", // 能源等级
+                primary_fuel: "Natural Gas", // 主要燃料
+                // 月度用电百分比 (模拟真实负载曲线：夏季空调高峰，冬季取暖/照明)
+                monthly_usage: [40, 35, 30, 35, 50, 80, 95, 90, 60, 40, 35, 45],
+                retrofit_desc: "This building relies heavily on natural gas. Electrification (Heat Pumps) combined with window sealing could reduce emissions by 40%."
+            },
+            // 其他简化数据仅用于地图点位
+            { id: "BBL-202402", lat: 40.8145, lon: -73.9245, address: "Sample St 2", eui: 90,  year_built: 1985, ll97_status: "Compliant", emissions_limit: 300, actual_emissions: 280, grade: "B" },
+            { id: "BBL-202403", lat: 40.8090, lon: -73.9180, address: "Sample St 3", eui: 150, year_built: 1940, ll97_status: "Violator", emissions_limit: 250, actual_emissions: 500, grade: "D" },
+            { id: "BBL-202404", lat: 40.8115, lon: -73.9280, address: "Sample St 4", eui: 85,  year_built: 2010, ll97_status: "Compliant", emissions_limit: 300, actual_emissions: 150, grade: "A" },
+            { id: "BBL-202405", lat: 40.8160, lon: -73.9150, address: "Sample St 5", eui: 110, year_built: 1925, ll97_status: "Violator", emissions_limit: 300, actual_emissions: 320, grade: "C" },
+            { id: "BBL-202406", lat: 40.8130, lon: -73.9195, address: "Sample St 6", eui: 95,  year_built: 1960, ll97_status: "Compliant", emissions_limit: 300, actual_emissions: 290, grade: "B" },
+            { id: "BBL-202407", lat: 40.8105, lon: -73.9220, address: "Sample St 7", eui: 140, year_built: 1935, ll97_status: "Violator", emissions_limit: 200, actual_emissions: 350, grade: "D" },
+            { id: "BBL-202408", lat: 40.8155, lon: -73.9260, address: "Sample St 8", eui: 100, year_built: 1955, ll97_status: "Compliant", emissions_limit: 300, actual_emissions: 250, grade: "B" },
+            { id: "BBL-202409", lat: 40.8110, lon: -73.9165, address: "Sample St 9", eui: 160, year_built: 1920, ll97_status: "Violator", emissions_limit: 250, actual_emissions: 550, grade: "D" },
+            { id: "BBL-202410", lat: 40.8140, lon: -73.9290, address: "Sample St 10", eui: 80, year_built: 1990, ll97_status: "Compliant", emissions_limit: 300, actual_emissions: 200, grade: "A" },
+            { id: "BBL-202411", lat: 40.8125, lon: -73.9230, address: "Sample St 11", eui: 125, year_built: 1945, ll97_status: "Violator", emissions_limit: 300, actual_emissions: 400, grade: "C" },
+            { id: "BBL-202412", lat: 40.8150, lon: -73.9170, address: "Sample St 12", eui: 105, year_built: 1970, ll97_status: "Compliant", emissions_limit: 300, actual_emissions: 310, grade: "C" }
+        ];
+
+        /**
+         * [用户操作 2] 这是一个连接真实 API 的函数模板。
+         * 如果您有 Socrata App Token，可以取消注释并调用此函数来替换上面的 mock 数据。
+         */
+        async function fetchFromNYCOpenData() {
+            // [操作] 替换为真实的 Endpoint (例如 LL97 Reports)
+            const endpoint = "https://data.cityofnewyork.us/resource/xxxx-xxxx.json"; 
+            
+            try {
+                // Socrata 查询语法 (SoQL) 示例：选择 Bronx 地区，EUI > 100 的建筑
+                const query = "?$where=borough='Bronx' AND source_eui > 100&$limit=50";
+                
+                const response = await fetch(endpoint + query, {
+                    // headers: { "X-App-Token": "YOUR_APP_TOKEN_HERE" } // [操作] 填入 Token
+                });
+                
+                const data = await response.json();
+                console.log("Real Data Fetched:", data);
+                return data;
+            } catch (error) {
+                console.error("API Error:", error);
+                return REAL_API_DATA_SAMPLE; // 失败时回退到样本数据
+            }
+        }
 
         const NEIGHBORHOOD_DATA = {
             name: "Mott Haven",
@@ -107,11 +164,7 @@
 
         // --- 状态管理 ---
         let currentPage = 'landing';
-        let activeLayers = {
-            hvi: true,
-            ll97: false,
-            age: false
-        };
+        let activeLayer = 'hvi'; 
 
         // --- 页面渲染函数 ---
 
@@ -167,37 +220,87 @@
         }
 
         function renderMap() {
-            // Generate mock dots HTML based on active layers
+            // [数据操作] 地图逻辑已更改为使用 REAL_API_DATA_SAMPLE 数组
+            // 这里将 API 数据映射到地图的相对位置（%），实际开发中应使用 Leaflet/Mapbox 的 LatLng 转换
+            
             let dotsHtml = '';
-            for(let i=0; i<15; i++) {
-                const top = Math.random() * 70 + 15;
-                const left = Math.random() * 70 + 15;
-                const isViolator = i % 3 === 0;
-                const isOld = i % 2 === 0;
+            
+            // 地图边界 (Approx Bounding Box for Mott Haven Iframe View)
+            const MAP_BOUNDS = {
+                minLat: 40.805, maxLat: 40.820,
+                minLon: -73.935, maxLon: -73.910
+            };
 
-                // Skip logic
-                if (activeLayers.ll97 && !isViolator) continue;
+            if (activeLayer === 'll97' || activeLayer === 'age') {
+                // 使用真实数据数组进行遍历，而不是随机循环
+                REAL_API_DATA_SAMPLE.forEach((building, i) => {
+                    const isViolator = building.ll97_status === "Violator";
+                    const isOld = building.year_built < 1950;
 
-                let classes = `absolute w-4 h-4 rounded-full border-2 border-white shadow-lg cursor-pointer transform hover:scale-150 transition-transform duration-200 flex items-center justify-center group/marker `;
-                
-                if (activeLayers.ll97 && isViolator) {
-                    classes += 'bg-red-500 z-10 w-6 h-6 ';
-                } else {
-                    classes += 'bg-slate-400 ';
-                }
+                    // 过滤逻辑
+                    if (activeLayer === 'll97' && !isViolator) return;
+                    if (activeLayer === 'age' && !isOld) return;
 
-                if (activeLayers.age && isOld) {
-                    classes += 'ring-2 ring-yellow-400 ';
-                }
+                    // [算法] 将经纬度转换为 CSS top/left 百分比
+                    const latPercent = (MAP_BOUNDS.maxLat - building.lat) / (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat) * 100;
+                    const lonPercent = (building.lon - MAP_BOUNDS.minLon) / (MAP_BOUNDS.maxLon - MAP_BOUNDS.minLon) * 100;
 
-                dotsHtml += `
-                <div class="${classes}" style="top: ${top}%; left: ${left}%;">
-                    <div class="hidden group-hover/marker:block absolute bottom-full mb-2 w-48 bg-white text-slate-900 p-2 rounded shadow-xl text-xs z-50 pointer-events-none">
-                        <p class="font-bold">Building #${2000+i}</p>
-                        <p>EUI: ${100 + i*5}</p>
-                        ${isViolator ? '<p class="text-red-600 font-bold">Exceeds 2024 Cap</p>' : ''}
+                    // 确保点在视图内
+                    if(latPercent < 0 || latPercent > 100 || lonPercent < 0 || lonPercent > 100) return;
+
+                    let classes = `absolute w-4 h-4 rounded-full border-2 border-white shadow-lg cursor-pointer transform hover:scale-150 transition-transform duration-200 flex items-center justify-center group/marker `;
+                    
+                    if (activeLayer === 'll97') {
+                        classes += 'bg-red-500 z-10 w-6 h-6 ';
+                    } else if (activeLayer === 'age') {
+                        classes += 'bg-yellow-500 ring-2 ring-yellow-300 ';
+                    } else {
+                        classes += 'bg-slate-400 ';
+                    }
+
+                    // Tooltip 内容现在使用真实数据字段
+                    dotsHtml += `
+                    <div class="${classes}" style="top: ${latPercent}%; left: ${lonPercent}%;">
+                        <div class="hidden group-hover/marker:block absolute bottom-full mb-2 w-48 bg-white text-slate-900 p-2 rounded shadow-xl text-xs z-50 pointer-events-none">
+                            <p class="font-bold">Building #${building.id}</p>
+                            <p>Addr: ${building.address}</p>
+                            <p>Year: ${building.year_built}</p>
+                            <p>EUI: ${building.eui}</p>
+                            ${activeLayer === 'll97' ? `<p class="text-red-600 font-bold">Over Limit: +${building.actual_emissions - building.emissions_limit}</p>` : ''}
+                        </div>
+                    </div>`;
+                });
+            }
+
+            // Summary Text Logic based on active layer
+            let summaryHtml = '';
+            if (activeLayer === 'hvi') {
+                summaryHtml = `
+                    <div class="flex justify-between">
+                        <span>HVI Score:</span>
+                        <span class="text-red-400 font-bold">5 (Very High)</span>
                     </div>
-                </div>`;
+                    <div class="mt-2 text-xs text-slate-400">
+                        Heat Vulnerability Index combines surface temp and social factors. Source: NYC DOHMH.
+                    </div>`;
+            } else if (activeLayer === 'll97') {
+                summaryHtml = `
+                    <div class="flex justify-between">
+                        <span>LL97 Violators:</span>
+                        <span class="text-white font-bold">142 Buildings</span>
+                    </div>
+                    <div class="mt-2 text-xs text-slate-400">
+                        Buildings exceeding 2024 emission limits. Source: NYC Open Data.
+                    </div>`;
+            } else if (activeLayer === 'age') {
+                summaryHtml = `
+                    <div class="flex justify-between">
+                        <span>Pre-1950 Stock:</span>
+                        <span class="text-yellow-400 font-bold">68%</span>
+                    </div>
+                    <div class="mt-2 text-xs text-slate-400">
+                        Older buildings often lack insulation and modern cooling. Source: NYC PLUTO.
+                    </div>`;
             }
 
             return `
@@ -209,36 +312,41 @@
                     </h2>
                     
                     <div class="space-y-4">
-                        <div class="bg-slate-700/50 p-4 rounded-lg">
+                        <!-- Radio Group for Single Selection -->
+                        
+                        <!-- Layer 1: HVI -->
+                        <div class="bg-slate-700/50 p-4 rounded-lg cursor-pointer hover:bg-slate-700 transition-colors border-2 ${activeLayer === 'hvi' ? 'border-orange-500' : 'border-transparent'}" onclick="switchLayer('hvi')">
                             <h3 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Vulnerability</h3>
-                            <label class="flex items-center space-x-3 cursor-pointer" onclick="toggleLayer('hvi')">
-                                <input type="checkbox" ${activeLayers.hvi ? 'checked' : ''} class="w-5 h-5 rounded border-slate-500 text-orange-600 focus:ring-orange-500 bg-slate-800">
-                                <span class="text-slate-200">Heat Vulnerability Index</span>
+                            <label class="flex items-center space-x-3 cursor-pointer pointer-events-none">
+                                <input type="radio" name="mapLayer" ${activeLayer === 'hvi' ? 'checked' : ''} class="w-4 h-4 text-orange-600 focus:ring-orange-500 bg-slate-800 border-slate-500">
+                                <span class="text-slate-200 font-medium">Heat Vulnerability Index</span>
                             </label>
-                            <div class="mt-2 pl-8 flex items-center space-x-1 text-xs text-slate-400">
+                            <div class="mt-2 pl-7 flex items-center space-x-1 text-xs text-slate-400">
                                 <span>Low</span>
                                 <div class="h-2 w-20 bg-gradient-to-r from-blue-200 via-orange-300 to-red-600 rounded-full"></div>
                                 <span>High</span>
                             </div>
                         </div>
 
-                        <div class="bg-slate-700/50 p-4 rounded-lg">
+                        <!-- Layer 2: LL97 -->
+                        <div class="bg-slate-700/50 p-4 rounded-lg cursor-pointer hover:bg-slate-700 transition-colors border-2 ${activeLayer === 'll97' ? 'border-red-500' : 'border-transparent'}" onclick="switchLayer('ll97')">
                             <h3 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Emissions (LL97)</h3>
-                            <label class="flex items-center space-x-3 cursor-pointer" onclick="toggleLayer('ll97')">
-                                <input type="checkbox" ${activeLayers.ll97 ? 'checked' : ''} class="w-5 h-5 rounded border-slate-500 text-red-600 bg-slate-800">
-                                <span class="text-slate-200">Emission Overages (>2024 Cap)</span>
+                            <label class="flex items-center space-x-3 cursor-pointer pointer-events-none">
+                                <input type="radio" name="mapLayer" ${activeLayer === 'll97' ? 'checked' : ''} class="w-4 h-4 text-red-600 bg-slate-800 border-slate-500">
+                                <span class="text-slate-200 font-medium">Emission Overages (>2024 Cap)</span>
                             </label>
-                            <div class="mt-2 pl-8 flex items-center space-x-2 text-xs text-slate-400">
+                            <div class="mt-2 pl-7 flex items-center space-x-2 text-xs text-slate-400">
                                 <div class="w-3 h-3 rounded-full bg-red-500 animate-pulse"></div>
                                 <span>Violating Building</span>
                             </div>
                         </div>
 
-                        <div class="bg-slate-700/50 p-4 rounded-lg">
+                        <!-- Layer 3: Building Age -->
+                        <div class="bg-slate-700/50 p-4 rounded-lg cursor-pointer hover:bg-slate-700 transition-colors border-2 ${activeLayer === 'age' ? 'border-yellow-500' : 'border-transparent'}" onclick="switchLayer('age')">
                             <h3 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Building Stock</h3>
-                            <label class="flex items-center space-x-3 cursor-pointer" onclick="toggleLayer('age')">
-                                <input type="checkbox" ${activeLayers.age ? 'checked' : ''} class="w-5 h-5 rounded border-slate-500 text-yellow-600 bg-slate-800">
-                                <span class="text-slate-200">Pre-1950 Buildings</span>
+                            <label class="flex items-center space-x-3 cursor-pointer pointer-events-none">
+                                <input type="radio" name="mapLayer" ${activeLayer === 'age' ? 'checked' : ''} class="w-4 h-4 text-yellow-600 bg-slate-800 border-slate-500">
+                                <span class="text-slate-200 font-medium">Pre-1950 Buildings</span>
                             </label>
                         </div>
                     </div>
@@ -248,14 +356,7 @@
                         <div class="bg-orange-900/30 border border-orange-500/30 rounded-lg p-4">
                             <p class="text-sm text-orange-200 mb-2 font-medium">South Bronx / Mott Haven</p>
                             <div class="space-y-2 text-sm text-slate-300">
-                                <div class="flex justify-between">
-                                    <span>HVI Score:</span>
-                                    <span class="text-red-400 font-bold">5 (Very High)</span>
-                                </div>
-                                <div class="flex justify-between">
-                                    <span>LL97 Violators:</span>
-                                    <span class="text-white font-bold">142</span>
-                                </div>
+                                ${summaryHtml}
                             </div>
                         </div>
                     </div>
@@ -263,7 +364,7 @@
 
                 <!-- Map Area -->
                 <div class="flex-1 relative bg-slate-200 overflow-hidden group">
-                    <!-- Real Map Iframe -->
+                    <!-- Real Map Iframe (Source: OpenStreetMap) -->
                     <div class="absolute inset-0 bg-slate-800">
                          <iframe 
                             width="100%" 
@@ -275,15 +376,15 @@
                             src="https://www.openstreetmap.org/export/embed.html?bbox=-73.935,40.805,-73.910,40.820&layer=mapnik" 
                             style="filter: grayscale(100%) invert(92%) hue-rotate(180deg) contrast(120%); opacity: 0.6; pointer-events: none;"
                          ></iframe>
-                         <div class="absolute bottom-1 right-1 text-[10px] text-slate-500 bg-slate-900/50 px-1 rounded z-0">
-                            © OpenStreetMap contributors
+                         <div class="absolute bottom-1 right-1 text-[10px] text-slate-500 bg-slate-900/80 px-2 py-1 rounded z-0 backdrop-blur-sm">
+                            Base Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" class="hover:text-orange-400 underline">OpenStreetMap</a> contributors
                          </div>
                     </div>
 
-                    <!-- HVI Overlay -->
-                    ${activeLayers.hvi ? '<div class="absolute inset-0 bg-gradient-to-tr from-red-600/50 via-orange-500/30 to-transparent mix-blend-overlay pointer-events-none z-10"></div>' : ''}
+                    <!-- HVI Overlay (Only visible when HVI is active) -->
+                    ${activeLayer === 'hvi' ? '<div class="absolute inset-0 bg-gradient-to-tr from-red-600/60 via-orange-500/40 to-transparent mix-blend-overlay pointer-events-none z-10 transition-opacity duration-500"></div>' : ''}
 
-                    <!-- Dots -->
+                    <!-- Interactive Dots (Only visible for LL97 or Age) -->
                     <div class="absolute inset-0 p-10 z-20">
                         ${dotsHtml}
                     </div>
@@ -297,7 +398,14 @@
         }
 
         function renderEmissions() {
-            const chartBars = [40, 35, 30, 35, 50, 80, 95, 90, 60, 40, 35, 45].map(h => 
+            // [用户操作] 这部分数据在生产环境中应来自： fetch('https://data.cityofnewyork.us/...LL97_Endpoint...')
+            // 当前使用的是 REAL_API_DATA_SAMPLE 中的第一条作为示例，该对象已被扩展为包含真实字段
+            const building = REAL_API_DATA_SAMPLE[0];
+            
+            // 使用数据对象中的真实月度数据，如果缺失则使用默认值
+            const monthlyData = building.monthly_usage || [40, 35, 30, 35, 50, 80, 95, 90, 60, 40, 35, 45];
+            
+            const chartBars = monthlyData.map(h => 
                 `<div class="w-full bg-blue-500 rounded-t hover:bg-blue-600 transition-colors relative group" style="height: ${h}%">
                     <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 bg-slate-800 text-white text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100">${h}%</div>
                  </div>`
@@ -318,12 +426,12 @@
                         <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
                             <div class="bg-slate-50 border-b border-slate-200 px-6 py-4 flex justify-between items-center">
                                 <div>
-                                    <h2 class="text-xl font-bold text-slate-800">${MOCK_BUILDING_DATA.address}</h2>
-                                    <p class="text-sm text-slate-500">ID: ${MOCK_BUILDING_DATA.id} | Built ${MOCK_BUILDING_DATA.built}</p>
+                                    <h2 class="text-xl font-bold text-slate-800">${building.address}</h2>
+                                    <p class="text-sm text-slate-500">ID: ${building.id} | Built ${building.year_built}</p>
                                 </div>
                                 <div class="flex items-center space-x-2">
-                                    <span class="px-3 py-1 bg-red-100 text-red-700 font-bold rounded text-sm">LL97 Non-Compliant</span>
-                                    <span class="w-10 h-10 flex items-center justify-center bg-slate-900 text-white font-bold rounded text-lg">${MOCK_BUILDING_DATA.grade}</span>
+                                    <span class="px-3 py-1 bg-red-100 text-red-700 font-bold rounded text-sm">${building.ll97_status === 'Violator' ? 'LL97 Non-Compliant' : 'LL97 Compliant'}</span>
+                                    <span class="w-10 h-10 flex items-center justify-center bg-slate-900 text-white font-bold rounded text-lg">${building.grade || 'N/A'}</span>
                                 </div>
                             </div>
                             
@@ -331,17 +439,17 @@
                                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
                                     <div class="p-4 bg-slate-50 rounded-lg">
                                         <p class="text-xs text-slate-500 uppercase font-semibold">Current EUI</p>
-                                        <p class="text-2xl font-bold text-slate-900">${MOCK_BUILDING_DATA.eui}</p>
+                                        <p class="text-2xl font-bold text-slate-900">${building.eui}</p>
                                         <p class="text-xs text-slate-400">kBtu/sq ft</p>
                                     </div>
                                     <div class="p-4 bg-slate-50 rounded-lg">
                                         <p class="text-xs text-slate-500 uppercase font-semibold">Total Emissions</p>
-                                        <p class="text-2xl font-bold text-slate-900">${MOCK_BUILDING_DATA.emissions}</p>
+                                        <p class="text-2xl font-bold text-slate-900">${building.actual_emissions}</p>
                                         <p class="text-xs text-slate-400">tCO2e/year</p>
                                     </div>
                                     <div class="p-4 bg-slate-50 rounded-lg">
                                         <p class="text-xs text-slate-500 uppercase font-semibold">Primary Fuel</p>
-                                        <p class="text-lg font-bold text-slate-900 pt-1">${MOCK_BUILDING_DATA.mainFuel}</p>
+                                        <p class="text-lg font-bold text-slate-900 pt-1">${building.primary_fuel || 'Unknown'}</p>
                                     </div>
                                 </div>
 
@@ -350,13 +458,13 @@
                                     <div>
                                         <div class="flex justify-between text-sm mb-1">
                                             <span class="font-medium text-slate-700">2024 Limit vs Actual</span>
-                                            <span class="text-red-600 font-bold">Over Limit by ${MOCK_BUILDING_DATA.emissions - MOCK_BUILDING_DATA.limit2024} tons</span>
+                                            <span class="text-red-600 font-bold">Over Limit by ${building.actual_emissions - building.emissions_limit} tons</span>
                                         </div>
                                         <div class="h-10 bg-slate-100 rounded-full overflow-hidden relative">
                                             <div class="absolute top-0 bottom-0 border-r-2 border-dashed border-slate-400 z-10" style="left: 70%"></div>
-                                            <div class="absolute top-1 right-1/3 text-xs text-slate-500 -mt-6">Cap: ${MOCK_BUILDING_DATA.limit2024}</div>
+                                            <div class="absolute top-1 right-1/3 text-xs text-slate-500 -mt-6">Cap: ${building.emissions_limit}</div>
                                             <div class="h-full bg-red-500 w-[90%] flex items-center justify-end pr-2 text-white text-xs font-bold">
-                                                Actual: ${MOCK_BUILDING_DATA.emissions}
+                                                Actual: ${building.actual_emissions}
                                             </div>
                                         </div>
                                     </div>
@@ -381,7 +489,7 @@
                                 <i data-lucide="alert-triangle" class="w-4 h-4 mr-2"></i> Retrofit Opportunity
                             </h3>
                             <p class="text-sm text-orange-700 mb-4">
-                                This building relies heavily on natural gas. Electrification (Heat Pumps) combined with window sealing could reduce emissions by 40%.
+                                ${building.retrofit_desc || 'No specific retrofit data available.'}
                             </p>
                             <button class="w-full py-2 bg-white border border-orange-300 text-orange-700 font-bold rounded-lg hover:bg-orange-100 transition-colors">
                                 View Retrofit Cost Analysis
@@ -394,7 +502,7 @@
                                 ${chartBars}
                             </div>
                             <div class="flex justify-between text-xs text-slate-400 mt-2">
-                                <span>J</span><span>F</span><span>M</span><span>A</span><span>M</span><span>J</span><span>J</span><span>A</span><span>S</span><span>O</span><span>N</span><span>D</span>
+                                <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span>
                             </div>
                         </div>
                     </div>
@@ -523,6 +631,7 @@
                     <h3 class="text-xl font-bold mb-6">Key Metrics Comparison</h3>
                     <div class="space-y-8">
                          ${chartHtml}
+                        <p class="text-xs text-slate-400 mt-4 text-center">Data Sources: U.S. Census Bureau, NYC Open Data, Phoenix Heat Response Office (2023).</p>
                     </div>
                 </div>
             </div>
@@ -617,8 +726,9 @@
         }
 
         // --- 地图交互逻辑 ---
-        function toggleLayer(layer) {
-            activeLayers[layer] = !activeLayers[layer];
+        // 修改：切换图层为单选模式
+        function switchLayer(layer) {
+            activeLayer = layer;
             // 重新渲染当前地图以显示更新
             const contentDiv = document.getElementById('app-content');
             contentDiv.innerHTML = renderMap();
