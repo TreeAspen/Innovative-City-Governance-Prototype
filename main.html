@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NYC Heat-Equity Dashboard</title>
+    
+    <!-- 引入 Tailwind CSS (用于样式) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 引入 Lucide Icons (用于图标) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- 自定义一些动画样式 -->
+    <style>
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.5s ease-out forwards;
+        }
+        /* 隐藏滚动条但保留功能 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans text-slate-900">
+
+    <!-- 导航栏 -->
+    <nav class="bg-slate-900 text-white sticky top-0 z-50 shadow-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center cursor-pointer" onclick="navigateTo('landing')">
+                    <i data-lucide="thermometer" class="h-8 w-8 text-orange-500 mr-2"></i>
+                    <span class="font-bold text-xl tracking-tight">NYC Heat-Equity</span>
+                </div>
+                
+                <!-- 桌面端菜单 -->
+                <div class="hidden md:block">
+                    <div class="ml-10 flex items-baseline space-x-4">
+                        <button onclick="navigateTo('landing')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200 flex items-center hover:bg-slate-700 hover:text-white" id="nav-landing">
+                            <i data-lucide="info" class="w-4 h-4 mr-1.5"></i> Overview
+                        </button>
+                        <button onclick="navigateTo('map')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200 flex items-center hover:bg-slate-700 hover:text-white" id="nav-map">
+                            <i data-lucide="map" class="w-4 h-4 mr-1.5"></i> Heat Map
+                        </button>
+                        <button onclick="navigateTo('emissions')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200 flex items-center hover:bg-slate-700 hover:text-white" id="nav-emissions">
+                            <i data-lucide="building-2" class="w-4 h-4 mr-1.5"></i> Emissions
+                        </button>
+                        <button onclick="navigateTo('neighborhood')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200 flex items-center hover:bg-slate-700 hover:text-white" id="nav-neighborhood">
+                            <i data-lucide="users" class="w-4 h-4 mr-1.5"></i> Neighborhoods
+                        </button>
+                        <button onclick="navigateTo('comparison')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200 flex items-center hover:bg-slate-700 hover:text-white" id="nav-comparison">
+                            <i data-lucide="sun" class="w-4 h-4 mr-1.5"></i> NYC vs PHX
+                        </button>
+                        <button onclick="navigateTo('policy')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200 flex items-center hover:bg-slate-700 hover:text-white" id="nav-policy">
+                            <i data-lucide="leaf" class="w-4 h-4 mr-1.5"></i> Policy
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主内容区域 (将通过 JS 动态填充) -->
+    <main id="app-content" class="animate-fade-in min-h-[calc(100vh-64px)]">
+        <!-- Content renders here -->
+    </main>
+
+    <!-- JavaScript 逻辑 -->
+    <script>
+        // --- 数据常量 ---
+        const MOCK_BUILDING_DATA = {
+            address: "123 Mott Haven Ave, Bronx, NY",
+            id: "BBL-202405",
+            sqft: 50000,
+            built: 1945,
+            eui: 105,
+            emissions: 450,
+            limit2024: 320,
+            limit2030: 200,
+            mainFuel: "Natural Gas",
+            grade: "D"
+        };
+
+        const NEIGHBORHOOD_DATA = {
+            name: "Mott Haven",
+            borough: "Bronx",
+            hviScore: 5,
+            hviLabel: "Very High",
+            seniorsAlone: "32%",
+            energyBurden: "8.5%",
+            incomeLevel: "Low Income"
+        };
+
+        const COMPARISON_DATA = [
+            { label: 'Density (ppl/sq mi)', nyc: 27000, phx: 3100, max: 30000 },
+            { label: 'Heat Deaths (per 100k)', nyc: 4.1, phx: 12.3, max: 15 },
+            { label: 'Tree Canopy (%)', nyc: 22, phx: 9, max: 30 },
+        ];
+
+        // --- 状态管理 ---
+        let currentPage = 'landing';
+        let activeLayers = {
+            hvi: true,
+            ll97: false,
+            age: false
+        };
+
+        // --- 页面渲染函数 ---
+
+        function renderLanding() {
+            return `
+            <div class="relative min-h-[calc(100vh-64px)] flex flex-col">
+                <div class="absolute inset-0 bg-slate-900 overflow-hidden">
+                    <div class="absolute inset-0 opacity-20" style="background-image: linear-gradient(#334155 1px, transparent 1px), linear-gradient(90deg, #334155 1px, transparent 1px); background-size: 40px 40px;"></div>
+                    <div class="absolute inset-0 bg-gradient-to-b from-slate-900/90 via-slate-900/80 to-slate-900/40"></div>
+                </div>
+
+                <div class="relative z-10 flex-grow flex flex-col items-center justify-center px-4 sm:px-6 lg:px-8 text-center pt-20 pb-16">
+                    <div class="inline-flex items-center px-4 py-2 rounded-full bg-orange-500/10 border border-orange-500/20 text-orange-400 mb-8 animate-fade-in">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 mr-2"></i>
+                        <span>Urgent Action Required</span>
+                    </div>
+                    
+                    <h1 class="text-4xl sm:text-6xl font-extrabold text-white tracking-tight mb-6 max-w-4xl">
+                        NYC Heat-Equity <br/>
+                        <span class="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-red-500">
+                        Retrofit Priority Dashboard
+                        </span>
+                    </h1>
+                    
+                    <p class="mt-4 text-xl text-slate-300 max-w-2xl mb-10">
+                        Mapping the intersection of extreme heat vulnerability, building emissions inefficiency, and social justice to prioritize retrofits where they matter most.
+                    </p>
+
+                    <button onclick="navigateTo('map')" class="group relative inline-flex items-center justify-center px-8 py-4 text-lg font-bold text-white transition-all duration-200 bg-orange-600 font-pj rounded-xl focus:outline-none hover:bg-orange-700 hover:scale-105">
+                        Explore The Map
+                        <i data-lucide="arrow-right" class="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform"></i>
+                    </button>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-20 w-full max-w-6xl">
+                        <div class="bg-slate-800/50 backdrop-blur-sm border border-slate-700 p-6 rounded-2xl text-left hover:border-slate-600 transition-colors">
+                            <i data-lucide="thermometer" class="w-8 h-8 text-red-500 mb-4"></i>
+                            <h3 class="text-xl font-bold text-white mb-2">Deadliest Hazard</h3>
+                            <p class="text-slate-400">Heat is NYC’s deadliest climate hazard, killing ~370 people annually.</p>
+                        </div>
+                        <div class="bg-slate-800/50 backdrop-blur-sm border border-slate-700 p-6 rounded-2xl text-left hover:border-slate-600 transition-colors">
+                            <i data-lucide="building-2" class="w-8 h-8 text-blue-400 mb-4"></i>
+                            <h3 class="text-xl font-bold text-white mb-2">67% of Emissions</h3>
+                            <p class="text-slate-400">Buildings generate two-thirds of the city's greenhouse gas emissions.</p>
+                        </div>
+                        <div class="bg-slate-800/50 backdrop-blur-sm border border-slate-700 p-6 rounded-2xl text-left hover:border-slate-600 transition-colors">
+                            <i data-lucide="users" class="w-8 h-8 text-purple-400 mb-4"></i>
+                            <h3 class="text-xl font-bold text-white mb-2">Equity Gap</h3>
+                            <p class="text-slate-400">Heat risk is disproportionately highest in low-income neighborhoods.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        function renderMap() {
+            // Generate mock dots HTML based on active layers
+            let dotsHtml = '';
+            for(let i=0; i<15; i++) {
+                const top = Math.random() * 70 + 15;
+                const left = Math.random() * 70 + 15;
+                const isViolator = i % 3 === 0;
+                const isOld = i % 2 === 0;
+
+                // Skip logic
+                if (activeLayers.ll97 && !isViolator) continue;
+
+                let classes = `absolute w-4 h-4 rounded-full border-2 border-white shadow-lg cursor-pointer transform hover:scale-150 transition-transform duration-200 flex items-center justify-center group/marker `;
+                
+                if (activeLayers.ll97 && isViolator) {
+                    classes += 'bg-red-500 z-10 w-6 h-6 ';
+                } else {
+                    classes += 'bg-slate-400 ';
+                }
+
+                if (activeLayers.age && isOld) {
+                    classes += 'ring-2 ring-yellow-400 ';
+                }
+
+                dotsHtml += `
+                <div class="${classes}" style="top: ${top}%; left: ${left}%;">
+                    <div class="hidden group-hover/marker:block absolute bottom-full mb-2 w-48 bg-white text-slate-900 p-2 rounded shadow-xl text-xs z-50 pointer-events-none">
+                        <p class="font-bold">Building #${2000+i}</p>
+                        <p>EUI: ${100 + i*5}</p>
+                        ${isViolator ? '<p class="text-red-600 font-bold">Exceeds 2024 Cap</p>' : ''}
+                    </div>
+                </div>`;
+            }
+
+            return `
+            <div class="flex flex-col h-[calc(100vh-64px)] lg:flex-row bg-slate-900 text-white">
+                <!-- Sidebar -->
+                <div class="w-full lg:w-80 bg-slate-800 p-6 border-r border-slate-700 overflow-y-auto z-20 shadow-xl">
+                    <h2 class="text-xl font-bold mb-6 flex items-center">
+                        <i data-lucide="map" class="w-5 h-5 mr-2 text-orange-400"></i> Map Layers
+                    </h2>
+                    
+                    <div class="space-y-4">
+                        <div class="bg-slate-700/50 p-4 rounded-lg">
+                            <h3 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Vulnerability</h3>
+                            <label class="flex items-center space-x-3 cursor-pointer" onclick="toggleLayer('hvi')">
+                                <input type="checkbox" ${activeLayers.hvi ? 'checked' : ''} class="w-5 h-5 rounded border-slate-500 text-orange-600 focus:ring-orange-500 bg-slate-800">
+                                <span class="text-slate-200">Heat Vulnerability Index</span>
+                            </label>
+                            <div class="mt-2 pl-8 flex items-center space-x-1 text-xs text-slate-400">
+                                <span>Low</span>
+                                <div class="h-2 w-20 bg-gradient-to-r from-blue-200 via-orange-300 to-red-600 rounded-full"></div>
+                                <span>High</span>
+                            </div>
+                        </div>
+
+                        <div class="bg-slate-700/50 p-4 rounded-lg">
+                            <h3 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Emissions (LL97)</h3>
+                            <label class="flex items-center space-x-3 cursor-pointer" onclick="toggleLayer('ll97')">
+                                <input type="checkbox" ${activeLayers.ll97 ? 'checked' : ''} class="w-5 h-5 rounded border-slate-500 text-red-600 bg-slate-800">
+                                <span class="text-slate-200">Emission Overages (>2024 Cap)</span>
+                            </label>
+                            <div class="mt-2 pl-8 flex items-center space-x-2 text-xs text-slate-400">
+                                <div class="w-3 h-3 rounded-full bg-red-500 animate-pulse"></div>
+                                <span>Violating Building</span>
+                            </div>
+                        </div>
+
+                        <div class="bg-slate-700/50 p-4 rounded-lg">
+                            <h3 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Building Stock</h3>
+                            <label class="flex items-center space-x-3 cursor-pointer" onclick="toggleLayer('age')">
+                                <input type="checkbox" ${activeLayers.age ? 'checked' : ''} class="w-5 h-5 rounded border-slate-500 text-yellow-600 bg-slate-800">
+                                <span class="text-slate-200">Pre-1950 Buildings</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="mt-8 pt-6 border-t border-slate-600">
+                        <h3 class="text-lg font-bold mb-2 text-white">Current View Summary</h3>
+                        <div class="bg-orange-900/30 border border-orange-500/30 rounded-lg p-4">
+                            <p class="text-sm text-orange-200 mb-2 font-medium">South Bronx / Mott Haven</p>
+                            <div class="space-y-2 text-sm text-slate-300">
+                                <div class="flex justify-between">
+                                    <span>HVI Score:</span>
+                                    <span class="text-red-400 font-bold">5 (Very High)</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span>LL97 Violators:</span>
+                                    <span class="text-white font-bold">142</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Map Area -->
+                <div class="flex-1 relative bg-slate-200 overflow-hidden group">
+                    <!-- Real Map Iframe -->
+                    <div class="absolute inset-0 bg-slate-800">
+                         <iframe 
+                            width="100%" 
+                            height="100%" 
+                            frameBorder="0" 
+                            scrolling="no" 
+                            marginHeight="0" 
+                            marginWidth="0" 
+                            src="https://www.openstreetmap.org/export/embed.html?bbox=-73.935,40.805,-73.910,40.820&layer=mapnik" 
+                            style="filter: grayscale(100%) invert(92%) hue-rotate(180deg) contrast(120%); opacity: 0.6; pointer-events: none;"
+                         ></iframe>
+                         <div class="absolute bottom-1 right-1 text-[10px] text-slate-500 bg-slate-900/50 px-1 rounded z-0">
+                            © OpenStreetMap contributors
+                         </div>
+                    </div>
+
+                    <!-- HVI Overlay -->
+                    ${activeLayers.hvi ? '<div class="absolute inset-0 bg-gradient-to-tr from-red-600/50 via-orange-500/30 to-transparent mix-blend-overlay pointer-events-none z-10"></div>' : ''}
+
+                    <!-- Dots -->
+                    <div class="absolute inset-0 p-10 z-20">
+                        ${dotsHtml}
+                    </div>
+                    
+                    <div class="absolute bottom-6 right-6 bg-white/90 text-slate-900 px-4 py-2 rounded-lg shadow-lg text-xs font-mono z-30">
+                        Map View: Mott Haven, Bronx
+                    </div>
+                </div>
+            </div>
+            `;
+        }
+
+        function renderEmissions() {
+            const chartBars = [40, 35, 30, 35, 50, 80, 95, 90, 60, 40, 35, 45].map(h => 
+                `<div class="w-full bg-blue-500 rounded-t hover:bg-blue-600 transition-colors relative group" style="height: ${h}%">
+                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 bg-slate-800 text-white text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100">${h}%</div>
+                 </div>`
+            ).join('');
+
+            return `
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+                <div class="mb-8">
+                    <h1 class="text-3xl font-bold text-slate-900 mb-4">Building Emissions Explorer</h1>
+                    <div class="relative max-w-xl">
+                        <input type="text" placeholder="Search by Address, BBL, or ZIP Code..." class="w-full pl-12 pr-4 py-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none shadow-sm">
+                        <i data-lucide="search" class="absolute left-4 top-3.5 h-5 w-5 text-slate-400"></i>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <div class="lg:col-span-2 space-y-6">
+                        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                            <div class="bg-slate-50 border-b border-slate-200 px-6 py-4 flex justify-between items-center">
+                                <div>
+                                    <h2 class="text-xl font-bold text-slate-800">${MOCK_BUILDING_DATA.address}</h2>
+                                    <p class="text-sm text-slate-500">ID: ${MOCK_BUILDING_DATA.id} | Built ${MOCK_BUILDING_DATA.built}</p>
+                                </div>
+                                <div class="flex items-center space-x-2">
+                                    <span class="px-3 py-1 bg-red-100 text-red-700 font-bold rounded text-sm">LL97 Non-Compliant</span>
+                                    <span class="w-10 h-10 flex items-center justify-center bg-slate-900 text-white font-bold rounded text-lg">${MOCK_BUILDING_DATA.grade}</span>
+                                </div>
+                            </div>
+                            
+                            <div class="p-6">
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+                                    <div class="p-4 bg-slate-50 rounded-lg">
+                                        <p class="text-xs text-slate-500 uppercase font-semibold">Current EUI</p>
+                                        <p class="text-2xl font-bold text-slate-900">${MOCK_BUILDING_DATA.eui}</p>
+                                        <p class="text-xs text-slate-400">kBtu/sq ft</p>
+                                    </div>
+                                    <div class="p-4 bg-slate-50 rounded-lg">
+                                        <p class="text-xs text-slate-500 uppercase font-semibold">Total Emissions</p>
+                                        <p class="text-2xl font-bold text-slate-900">${MOCK_BUILDING_DATA.emissions}</p>
+                                        <p class="text-xs text-slate-400">tCO2e/year</p>
+                                    </div>
+                                    <div class="p-4 bg-slate-50 rounded-lg">
+                                        <p class="text-xs text-slate-500 uppercase font-semibold">Primary Fuel</p>
+                                        <p class="text-lg font-bold text-slate-900 pt-1">${MOCK_BUILDING_DATA.mainFuel}</p>
+                                    </div>
+                                </div>
+
+                                <h3 class="text-lg font-bold mb-4">Local Law 97 Compliance Path</h3>
+                                <div class="space-y-6">
+                                    <div>
+                                        <div class="flex justify-between text-sm mb-1">
+                                            <span class="font-medium text-slate-700">2024 Limit vs Actual</span>
+                                            <span class="text-red-600 font-bold">Over Limit by ${MOCK_BUILDING_DATA.emissions - MOCK_BUILDING_DATA.limit2024} tons</span>
+                                        </div>
+                                        <div class="h-10 bg-slate-100 rounded-full overflow-hidden relative">
+                                            <div class="absolute top-0 bottom-0 border-r-2 border-dashed border-slate-400 z-10" style="left: 70%"></div>
+                                            <div class="absolute top-1 right-1/3 text-xs text-slate-500 -mt-6">Cap: ${MOCK_BUILDING_DATA.limit2024}</div>
+                                            <div class="h-full bg-red-500 w-[90%] flex items-center justify-end pr-2 text-white text-xs font-bold">
+                                                Actual: ${MOCK_BUILDING_DATA.emissions}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="flex justify-between text-sm mb-1">
+                                            <span class="font-medium text-slate-700">2030 Strict Limit</span>
+                                            <span class="text-red-700 font-bold">Projected Massive Penalty</span>
+                                        </div>
+                                        <div class="h-10 bg-slate-100 rounded-full overflow-hidden relative">
+                                            <div class="absolute top-0 bottom-0 border-r-2 border-dashed border-slate-400 z-10" style="left: 40%"></div>
+                                            <div class="h-full bg-red-600 w-[90%] opacity-70"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-6">
+                        <div class="bg-orange-50 border border-orange-200 rounded-xl p-6">
+                            <h3 class="font-bold text-orange-800 mb-2 flex items-center">
+                                <i data-lucide="alert-triangle" class="w-4 h-4 mr-2"></i> Retrofit Opportunity
+                            </h3>
+                            <p class="text-sm text-orange-700 mb-4">
+                                This building relies heavily on natural gas. Electrification (Heat Pumps) combined with window sealing could reduce emissions by 40%.
+                            </p>
+                            <button class="w-full py-2 bg-white border border-orange-300 text-orange-700 font-bold rounded-lg hover:bg-orange-100 transition-colors">
+                                View Retrofit Cost Analysis
+                            </button>
+                        </div>
+
+                        <div class="bg-white border border-slate-200 rounded-xl p-6">
+                            <h3 class="font-bold text-slate-800 mb-4">Monthly Usage (Electric)</h3>
+                            <div class="h-40 flex items-end justify-between space-x-2">
+                                ${chartBars}
+                            </div>
+                            <div class="flex justify-between text-xs text-slate-400 mt-2">
+                                <span>J</span><span>F</span><span>M</span><span>A</span><span>M</span><span>J</span><span>J</span><span>A</span><span>S</span><span>O</span><span>N</span><span>D</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        function renderNeighborhood() {
+            const steps = [
+                { title: "Heat Island", sub: "Low tree canopy + Concrete", icon: "sun" },
+                { title: "High AC Demand", sub: "Old, leaky buildings", icon: "wind" },
+                { title: "Energy Burden", sub: "High bills for low income", icon: "alert-triangle" },
+                { title: "Health Risk", sub: "Heat stroke & Stress", icon: "thermometer" }
+            ];
+
+            const chainHtml = steps.map((step, idx) => `
+                <div class="flex-1 flex flex-col items-center z-10 w-full relative">
+                    <div class="w-16 h-16 bg-white rounded-full shadow-md flex items-center justify-center mb-4 border-2 border-slate-100">
+                        <i data-lucide="${step.icon}" class="w-8 h-8 text-slate-700"></i>
+                    </div>
+                    <h3 class="font-bold text-lg text-slate-800">${step.title}</h3>
+                    <p class="text-center text-sm text-slate-500">${step.sub}</p>
+                    ${idx < 3 ? `<i data-lucide="arrow-right" class="hidden md:block absolute top-8 text-slate-300 w-8 h-8 -right-4"></i>` : ''}
+                </div>
+            `).join('');
+
+            return `
+            <div class="max-w-7xl mx-auto px-4 py-10">
+                <div class="mb-10 border-b border-slate-200 pb-6">
+                    <div class="flex items-center space-x-3 mb-2">
+                        <h1 class="text-4xl font-extrabold text-slate-900">${NEIGHBORHOOD_DATA.name}</h1>
+                        <span class="px-3 py-1 bg-red-600 text-white text-xs font-bold uppercase rounded-full tracking-wide">High Priority Zone</span>
+                    </div>
+                    <p class="text-xl text-slate-500">${NEIGHBORHOOD_DATA.borough}, NY</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 text-center">
+                        <div class="text-sm text-slate-500 font-semibold uppercase mb-2">Heat Vulnerability Index</div>
+                        <div class="text-5xl font-black text-red-600 mb-1">${NEIGHBORHOOD_DATA.hviScore}/5</div>
+                        <div class="text-red-500 font-medium">${NEIGHBORHOOD_DATA.hviLabel} Risk</div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 text-center">
+                        <div class="text-sm text-slate-500 font-semibold uppercase mb-2">Seniors Living Alone</div>
+                        <div class="text-5xl font-black text-slate-800 mb-1">${NEIGHBORHOOD_DATA.seniorsAlone}</div>
+                        <div class="text-slate-500">Critical At-Risk Population</div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 text-center">
+                        <div class="text-sm text-slate-500 font-semibold uppercase mb-2">Energy Burden</div>
+                        <div class="text-5xl font-black text-slate-800 mb-1">${NEIGHBORHOOD_DATA.energyBurden}</div>
+                        <div class="text-slate-500">% Income spent on Utilities</div>
+                    </div>
+                </div>
+
+                <h2 class="text-2xl font-bold mb-6 text-slate-900">The Causal Chain of Vulnerability</h2>
+                <div class="bg-slate-50 p-8 rounded-2xl border border-slate-200 mb-12">
+                    <div class="flex flex-col md:flex-row items-center justify-between gap-4 relative">
+                        ${chainHtml}
+                    </div>
+                </div>
+
+                <h2 class="text-2xl font-bold mb-6 text-slate-900">Recommended Interventions</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="flex items-start p-6 bg-white border border-slate-200 rounded-xl hover:shadow-md transition-shadow">
+                        <div class="p-3 bg-green-50 text-green-600 rounded-lg mr-4"><i data-lucide="wind" class="w-6 h-6"></i></div>
+                        <div><h3 class="font-bold text-slate-900 mb-1">Heat Pumps</h3><p class="text-sm text-slate-600 leading-relaxed">Replace old gas boilers to provide both cooling and heating efficiently.</p></div>
+                    </div>
+                    <div class="flex items-start p-6 bg-white border border-slate-200 rounded-xl hover:shadow-md transition-shadow">
+                        <div class="p-3 bg-green-50 text-green-600 rounded-lg mr-4"><i data-lucide="building-2" class="w-6 h-6"></i></div>
+                        <div><h3 class="font-bold text-slate-900 mb-1">Envelope Retrofits</h3><p class="text-sm text-slate-600 leading-relaxed">Seal windows and insulate roofs to keep cool air inside.</p></div>
+                    </div>
+                    <div class="flex items-start p-6 bg-white border border-slate-200 rounded-xl hover:shadow-md transition-shadow">
+                        <div class="p-3 bg-green-50 text-green-600 rounded-lg mr-4"><i data-lucide="leaf" class="w-6 h-6"></i></div>
+                        <div><h3 class="font-bold text-slate-900 mb-1">Green Infrastructure</h3><p class="text-sm text-slate-600 leading-relaxed">Plant street trees to reduce ambient street temperature.</p></div>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        function renderComparison() {
+            const chartHtml = COMPARISON_DATA.map(d => `
+                <div>
+                    <div class="flex justify-between text-sm font-medium mb-1 text-slate-600">
+                        <span>${d.label}</span>
+                        <span>NYC: ${d.nyc.toLocaleString()}</span>
+                    </div>
+                    <div class="h-3 bg-slate-200 rounded-full overflow-hidden mb-2">
+                        <div class="h-full bg-blue-600 rounded-full" style="width: ${(d.nyc/d.max)*100}%"></div>
+                    </div>
+                     <div class="flex justify-between text-sm font-medium mb-1 text-slate-600">
+                        <span class="text-xs"></span>
+                        <span>PHX: ${d.phx.toLocaleString()}</span>
+                    </div>
+                    <div class="h-3 bg-slate-200 rounded-full overflow-hidden flex justify-start">
+                        <div class="h-full bg-orange-500 rounded-full" style="width: ${(d.phx/d.max)*100}%"></div>
+                    </div>
+                </div>
+            `).join('');
+
+            return `
+             <div class="max-w-7xl mx-auto px-4 py-10">
+                <div class="text-center mb-12">
+                    <h1 class="text-3xl font-bold text-slate-900">Urban Contrast: NYC vs Phoenix</h1>
+                    <p class="text-slate-500 mt-2">Different climates, distinct strategies, shared urgency.</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-0 border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm mb-12">
+                    <div class="p-8 border-b md:border-b-0 md:border-r border-slate-200 bg-blue-50/30">
+                        <h2 class="text-2xl font-black text-slate-800 mb-6 text-center tracking-tight">New York City</h2>
+                        <div class="mt-8 p-4 bg-white rounded-lg border border-blue-100 shadow-sm">
+                            <h4 class="font-bold text-blue-900 mb-2">Strategy: Mandates</h4>
+                            <p class="text-sm text-slate-600">NYC relies on strict legal limits (Local Law 97) to force existing buildings to decarbonize.</p>
+                        </div>
+                    </div>
+
+                    <div class="p-8 bg-orange-50/30">
+                        <h2 class="text-2xl font-black text-slate-800 mb-6 text-center tracking-tight">Phoenix</h2>
+                         <div class="mt-8 p-4 bg-white rounded-lg border border-orange-100 shadow-sm">
+                            <h4 class="font-bold text-orange-900 mb-2">Strategy: Governance</h4>
+                            <p class="text-sm text-slate-600">Phoenix established a dedicated "Heat Office" focusing on public health, cooling centers, and behavioral change.</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm">
+                    <h3 class="text-xl font-bold mb-6">Key Metrics Comparison</h3>
+                    <div class="space-y-8">
+                         ${chartHtml}
+                    </div>
+                </div>
+            </div>
+            `;
+        }
+
+        function renderPolicy() {
+             const policies = [
+                { year: "2009", title: "Local Law 84 (Benchmarking)", desc: "Requires buildings >25k sq ft to annually report energy and water usage. Created the first transparent dataset for building emissions." },
+                { year: "2009", title: "Local Law 87 (Audits)", desc: "Mandates energy audits every 10 years to identify inefficiencies and requires retro-commissioning." },
+                { year: "2019", title: "Local Law 97 (Climate Act)", desc: "The 'Stick'. Sets strict carbon emission caps for buildings >25k sq ft starting in 2024. Massive fines." },
+                { year: "2021", title: "Local Law 154 (All-Electric)", desc: "Bans fossil fuel combustion in new construction, effectively mandating electrification for future growth." }
+            ].map(p => `
+                <div class="relative pl-10">
+                    <span class="absolute -left-[9px] top-1 h-5 w-5 rounded-full border-4 border-white bg-slate-400 shadow-sm"></span>
+                    <div class="flex flex-col sm:flex-row sm:items-baseline mb-2">
+                        <span class="font-bold text-orange-600 mr-3 text-xl">${p.year}</span>
+                        <h3 class="font-bold text-slate-800 text-lg">${p.title}</h3>
+                    </div>
+                    <p class="text-slate-600 max-w-2xl leading-relaxed">${p.desc}</p>
+                </div>
+            `).join('');
+
+            return `
+            <div class="max-w-5xl mx-auto px-4 py-12">
+                <h1 class="text-3xl font-bold text-slate-900 mb-8">From Data to Action</h1>
+                
+                <div class="mb-16">
+                    <div class="flex items-center space-x-2 mb-8">
+                        <i data-lucide="history" class="w-6 h-6 text-slate-500"></i>
+                        <h2 class="text-2xl font-bold text-slate-900">Existing Policy Landscape</h2>
+                    </div>
+                    
+                    <div class="relative border-l-2 border-slate-200 ml-3 space-y-10 pb-4">
+                        ${policies}
+                    </div>
+                </div>
+
+                <div class="bg-slate-900 text-white rounded-2xl p-8 mb-12 shadow-xl">
+                    <h2 class="text-xl font-bold mb-6 text-orange-400">Retrofit Prioritization Pipeline</h2>
+                    <div class="flex flex-col md:flex-row items-center justify-between gap-4">
+                        <div class="flex-1 bg-slate-800 p-4 rounded-lg border border-slate-700 w-full text-center">
+                            <div class="font-bold mb-1">Step 1: Identify</div>
+                            <div class="text-sm text-slate-400">Overlay HVI + LL97 Data</div>
+                        </div>
+                        <i data-lucide="chevron-right" class="hidden md:block text-slate-600"></i>
+                        <div class="flex-1 bg-slate-800 p-4 rounded-lg border border-slate-700 w-full text-center">
+                            <div class="font-bold mb-1">Step 2: Verify</div>
+                            <div class="text-sm text-slate-400">Check Community Profile</div>
+                        </div>
+                        <i data-lucide="chevron-right" class="hidden md:block text-slate-600"></i>
+                        <div class="flex-1 bg-slate-800 p-4 rounded-lg border border-slate-700 w-full text-center">
+                            <div class="font-bold mb-1">Step 3: Deploy</div>
+                            <div class="text-sm text-slate-400">Targeted Subsidies</div>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // --- 核心路由与导航逻辑 ---
+        function navigateTo(page) {
+            currentPage = page;
+            const contentDiv = document.getElementById('app-content');
+            
+            // 更新导航按钮状态
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('bg-slate-800', 'text-orange-400');
+                btn.classList.add('text-slate-300');
+            });
+            const activeBtn = document.getElementById(`nav-${page}`);
+            if(activeBtn) {
+                activeBtn.classList.add('bg-slate-800', 'text-orange-400');
+                activeBtn.classList.remove('text-slate-300');
+            }
+
+            // 渲染内容
+            let html = '';
+            switch(page) {
+                case 'landing': html = renderLanding(); break;
+                case 'map': html = renderMap(); break;
+                case 'emissions': html = renderEmissions(); break;
+                case 'neighborhood': html = renderNeighborhood(); break;
+                case 'comparison': html = renderComparison(); break;
+                case 'policy': html = renderPolicy(); break;
+                default: html = renderLanding();
+            }
+            contentDiv.innerHTML = html;
+            
+            // 每次DOM更新后，重新初始化图标
+            lucide.createIcons();
+        }
+
+        // --- 地图交互逻辑 ---
+        function toggleLayer(layer) {
+            activeLayers[layer] = !activeLayers[layer];
+            // 重新渲染当前地图以显示更新
+            const contentDiv = document.getElementById('app-content');
+            contentDiv.innerHTML = renderMap();
+            lucide.createIcons();
+        }
+
+        // --- 初始化 ---
+        document.addEventListener('DOMContentLoaded', () => {
+            navigateTo('landing');
+        });
+
+    </script>
+</body>
+</html>
