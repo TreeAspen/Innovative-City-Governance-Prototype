@@ -62,7 +62,7 @@
                             <i data-lucide="info" class="w-4 h-4 mr-1.5"></i> Overview
                         </button>
                         <button onclick="navigateTo('map')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200 flex items-center hover:bg-slate-700 hover:text-white" id="nav-map">
-                            <i data-lucide="map" class="w-4 h-4 mr-1.5"></i> Heat Map
+                            <i data-lucide="map" class="w-4 h-4 mr-1.5"></i> Map
                         </button>
                         <button onclick="navigateTo('emissions')" class="nav-btn px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200 flex items-center hover:bg-slate-700 hover:text-white" id="nav-emissions">
                             <i data-lucide="building-2" class="w-4 h-4 mr-1.5"></i> Emissions
@@ -91,14 +91,37 @@
         // [数据源配置区域]
         // =========================================================================
 
-        const NEIGHBORHOOD_DATA = {
-            name: "Mott Haven",
-            borough: "Bronx",
-            hviScore: 5,
-            hviLabel: "Very High",
-            seniorsAlone: "32%",
-            energyBurden: "8.5%",
-            incomeLevel: "Low Income"
+        // --- 1. 高保真伪数据：Emissions Tab (模拟典型的 Bronx Pre-war Building) ---
+        const DETAILED_BUILDING_MOCK = {
+            address: "2150 Grand Concourse",
+            borough: "Bronx, NY 10457",
+            id: "BBL-2038050012",
+            year_built: 1928,
+            sqft: "145,000",
+            occupancy: "Multifamily Housing",
+            ll97_status: "Violator", // 2024 Status
+            grade: "D",
+            eui: 112.5, // kBtu/sf (High)
+            actual_emissions: 845, // tCO2e
+            limit_2024: 620,       // tCO2e Cap
+            limit_2030: 380,       // Strict Future Cap
+            primary_fuel: "Natural Gas (Converted from Oil #6)",
+            retrofit_desc: "Pre-war masonry construction with uninsulated envelope. Steam heating distribution is uneven and inefficient. Immediate opportunity for air-sealing, window replacement, and steam balancing.",
+            // 模拟月度用电 (夏季空调用电高峰，冬季较低)
+            monthly_usage: [45, 42, 38, 45, 55, 75, 92, 88, 70, 50, 45, 48] 
+        };
+
+        // --- 2. 高保真伪数据：Neighborhood Tab (模拟 Mott Haven / South Bronx 真实情况) ---
+        const DETAILED_NEIGHBORHOOD_MOCK = {
+            name: "Mott Haven / Port Morris",
+            borough: "South Bronx",
+            hvi_score: "5 (Highest Risk)",
+            poverty_rate: "34%", // 远高于 NYC 平均水平
+            asthma_rate: "8x City Avg", // "Asthma Alley"
+            tree_canopy: "9.5%", // 远低于 NYC 平均 22%
+            surface_temp: "+7.2°F", // 热岛效应强度
+            seniors_alone: "24%",
+            energy_burden: "High (>6% income)"
         };
 
         const COMPARISON_DATA = [
@@ -113,10 +136,19 @@
         let mapInstance = null; // 存储 Leaflet 地图实例
         let markersLayer = null; // 存储标记图层
         
-        // 数据缓存
-        let buildingData = [];   // LL84/LL97 数据
-        let complaintData = [];  // 311 投诉数据 (HVI Proxy)
+        // 数据缓存 (Map 使用)
+        let buildingData = [];   
+        let complaintData = [];  
         let isDataLoaded = false;
+
+        // Map Fallback Data
+        const FALLBACK_DATA = [
+            { id: "BBL-1", lat: 40.816, lon: -73.918, address: "Fallback St 1", eui: 140, year_built: 1930, ll97_status: "Violator", actual_emissions: 600, emissions_limit: 300 },
+            { id: "BBL-2", lat: 40.818, lon: -73.922, address: "Fallback St 2", eui: 90, year_built: 1980, ll97_status: "Compliant", actual_emissions: 200, emissions_limit: 300 },
+            { id: "BBL-3", lat: 40.812, lon: -73.915, address: "Fallback St 3", eui: 160, year_built: 1920, ll97_status: "Violator", actual_emissions: 700, emissions_limit: 300 },
+            { id: "BBL-4", lat: 40.820, lon: -73.910, address: "Fallback St 4", eui: 85, year_built: 2015, ll97_status: "Compliant", actual_emissions: 150, emissions_limit: 300 },
+            { id: "BBL-5", lat: 40.815, lon: -73.925, address: "Fallback St 5", eui: 120, year_built: 1940, ll97_status: "Violator", actual_emissions: 450, emissions_limit: 300 }
+        ];
 
         // --- 数据获取函数 (NYC Open Data API) ---
 
@@ -124,23 +156,13 @@
             if (isDataLoaded) return;
 
             const APP_TOKEN = "NgRvQeNqSW0LByGfGT05SGTtZ";
-            
-            // 1. 获取建筑能耗数据 (LL84 2021)
-            // Endpoint: Energy and Water Data Disclosure for Local Law 84 2021
-            // ID: wcm8-aq5w
             const BUILDINGS_URL = "https://data.cityofnewyork.us/resource/wcm8-aq5w.json";
-            // Query: 限制在 Bronx，且有坐标，取前 150 条用于演示
-            const BUILDINGS_QUERY = "?$where=borough='BRONX' AND latitude IS NOT NULL&$limit=150";
-
-            // 2. 获取 311 热投诉数据 (作为热脆弱性代理数据)
-            // Endpoint: 311 Service Requests from 2010 to Present
-            // ID: erm2-nwe9
+            const BUILDINGS_QUERY = "?$where=borough='BRONX' AND latitude IS NOT NULL&$limit=500";
             const COMPLAINTS_URL = "https://data.cityofnewyork.us/resource/erm2-nwe9.json";
-            // Query: 最近的 'Heat/Hot Water' 投诉，Bronx 地区
-            const COMPLAINTS_QUERY = "?$where=complaint_type='Heat/Hot Water' AND borough='BRONX' AND latitude IS NOT NULL&$limit=100&$order=created_date DESC";
+            const COMPLAINTS_QUERY = "?$where=complaint_type='Heat/Hot Water' AND borough='BRONX' AND latitude IS NOT NULL&$limit=500&$order=created_date DESC";
 
             try {
-                console.log("Fetching real data from NYC Open Data...");
+                console.log("Fetching real data from NYC Open Data (Limit 500)...");
 
                 const [buildingsRes, complaintsRes] = await Promise.all([
                     fetch(BUILDINGS_URL + BUILDINGS_QUERY, { headers: { "X-App-Token": APP_TOKEN } }),
@@ -152,23 +174,25 @@
                 const rawBuildings = await buildingsRes.json();
                 const rawComplaints = await complaintsRes.json();
 
-                // 清洗建筑数据
-                buildingData = rawBuildings.map(item => ({
-                    id: item.bbl || "Unknown",
-                    lat: parseFloat(item.latitude),
-                    lon: parseFloat(item.longitude),
-                    address: item.street_name || item.property_name || "Unknown Address",
-                    eui: parseFloat(item.weather_normalized_site_eui) || 0,
-                    year_built: parseInt(item.year_built) || 1950,
-                    // 模拟 LL97 状态：如果排放量 > 500 则视为违规 (简化逻辑)
-                    ll97_status: (parseFloat(item.total_ghg_emissions) > 500) ? "Violator" : "Compliant",
-                    actual_emissions: parseFloat(item.total_ghg_emissions) || 0,
-                    emissions_limit: 500,
-                    grade: "C", // API 中通常不直接包含字母等级，这里作为占位
-                    primary_fuel: "Natural Gas" // 简化假设
-                })).filter(b => !isNaN(b.lat) && !isNaN(b.lon));
+                if (rawBuildings.length === 0) {
+                    console.warn("API returned empty array for buildings. Check query params.");
+                    buildingData = FALLBACK_DATA;
+                } else {
+                    buildingData = rawBuildings.map(item => ({
+                        id: item.bbl || "Unknown",
+                        lat: parseFloat(item.latitude),
+                        lon: parseFloat(item.longitude),
+                        address: item.street_name || item.property_name || "Unknown Address",
+                        eui: parseFloat(item.weather_normalized_site_eui) || 0,
+                        year_built: parseInt(item.year_built) || 1950,
+                        ll97_status: (parseFloat(item.total_ghg_emissions) > 500) ? "Violator" : "Compliant",
+                        actual_emissions: parseFloat(item.total_ghg_emissions) || 0,
+                        emissions_limit: 500,
+                        grade: "C", 
+                        primary_fuel: "Natural Gas" 
+                    })).filter(b => !isNaN(b.lat) && !isNaN(b.lon));
+                }
 
-                // 清洗投诉数据
                 complaintData = rawComplaints.map(item => ({
                     lat: parseFloat(item.latitude),
                     lon: parseFloat(item.longitude),
@@ -180,8 +204,13 @@
                 console.log(`Loaded ${buildingData.length} buildings and ${complaintData.length} complaints.`);
 
             } catch (error) {
-                console.warn("API Error, using fallback data:", error);
-                // 这里可以加载本地 Fallback 数据，为保持简洁暂略，实际上仍会显示空地图或部分数据
+                console.warn("API Error, forcing fallback data:", error);
+                buildingData = FALLBACK_DATA;
+                isDataLoaded = true;
+                complaintData = [
+                    { lat: 40.817, lon: -73.919, desc: "No Heat", date: new Date().toISOString() },
+                    { lat: 40.813, lon: -73.923, desc: "Hot Water Too Cold", date: new Date().toISOString() }
+                ];
             }
         }
 
@@ -244,7 +273,6 @@
         // --- MAP FUNCTIONS (Leaflet Integration) ---
 
         function renderMapStructure() {
-            // Summary Text Logic based on active layer
             let summaryHtml = '';
             if (activeLayer === 'hvi') {
                 summaryHtml = `
@@ -254,15 +282,6 @@
                     </div>
                     <div class="mt-2 text-xs text-slate-400">
                         Showing recent 'Heat/Hot Water' complaints as a proxy for heat vulnerability.
-                    </div>`;
-            } else if (activeLayer === 'll97') {
-                summaryHtml = `
-                    <div class="flex justify-between">
-                        <span>Data Source:</span>
-                        <span class="text-white font-bold">LL84 Energy API</span>
-                    </div>
-                    <div class="mt-2 text-xs text-slate-400">
-                        Real building emissions data. Red dots indicate potential high emitters.
                     </div>`;
             } else if (activeLayer === 'age') {
                 summaryHtml = `
@@ -292,17 +311,6 @@
                             </label>
                             <div class="mt-2 pl-7 flex items-center space-x-1 text-xs text-slate-400">
                                 <span class="text-[10px]">Source: NYC Open Data (311)</span>
-                            </div>
-                        </div>
-
-                        <div class="bg-slate-700/50 p-4 rounded-lg cursor-pointer hover:bg-slate-700 transition-colors border-2 ${activeLayer === 'll97' ? 'border-red-500' : 'border-transparent'}" onclick="switchLayer('ll97')">
-                            <h3 class="text-sm font-semibold text-slate-300 uppercase tracking-wider mb-3">Emissions (Efficiency)</h3>
-                            <label class="flex items-center space-x-3 cursor-pointer pointer-events-none">
-                                <input type="radio" name="mapLayer" ${activeLayer === 'll97' ? 'checked' : ''} class="w-4 h-4 text-red-600 bg-slate-800 border-slate-500">
-                                <span class="text-slate-200 font-medium">Emission Overages</span>
-                            </label>
-                            <div class="mt-2 pl-7 flex items-center space-x-2 text-xs text-slate-400">
-                                <span class="text-[10px]">Source: NYC Open Data (LL84)</span>
                             </div>
                         </div>
 
@@ -345,7 +353,6 @@
                 mapInstance = null;
             }
 
-            // 聚焦到 Bronx
             mapInstance = L.map('map', { zoomControl: false }).setView([40.825, -73.910], 14);
 
             L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
@@ -365,7 +372,6 @@
             markersLayer.clearLayers();
 
             if (activeLayer === 'hvi') {
-                // 使用 311 投诉数据
                 complaintData.forEach(complaint => {
                     const marker = L.circleMarker([complaint.lat, complaint.lon], {
                         color: 'transparent',
@@ -383,31 +389,19 @@
                     `);
                     markersLayer.addLayer(marker);
                 });
-            } else {
-                // 使用 LL84 建筑数据 (LL97 / Age)
+            } else if (activeLayer === 'age') {
                 buildingData.forEach(building => {
-                    let shouldShow = false;
+                    let shouldShow = true;
                     let color = '#94a3b8';
                     let fillColor = '#94a3b8';
                     let radius = 6;
 
-                    if (activeLayer === 'll97') {
-                        // 逻辑：显示所有有排放数据的建筑，违规的标红
-                        shouldShow = building.actual_emissions > 0;
-                        if (building.ll97_status === "Violator") {
-                            fillColor = '#ef4444'; // red
-                            radius = 7;
-                        } else {
-                            fillColor = '#3b82f6'; // blue (compliant)
-                            radius = 4;
-                        }
-                    } else if (activeLayer === 'age') {
-                        // 逻辑：只显示老旧建筑
-                        if (building.year_built < 1950) {
-                            shouldShow = true;
-                            fillColor = '#eab308'; // yellow
-                            radius = 5;
-                        }
+                    if (building.year_built < 1950) {
+                        fillColor = '#eab308'; // yellow
+                        radius = 6;
+                    } else {
+                        fillColor = '#475569'; // slate-600
+                        radius = 4;
                     }
 
                     if (shouldShow) {
@@ -434,13 +428,10 @@
         }
 
         function renderEmissions() {
-            // 使用第一个获取到的建筑作为示例，如果没有则显示空状态或 Mock
-            const building = buildingData.length > 0 ? buildingData[0] : {
-                address: "Loading Data...", id: "...", year_built: "...", ll97_status: "...", grade: "-", eui: 0, actual_emissions: 0, emissions_limit: 0, primary_fuel: "..."
-            };
+            // 使用我们专门定义的高保真伪数据，而不是可能信息不全的 API 数据
+            const building = DETAILED_BUILDING_MOCK;
             
-            // 模拟月度数据 (API通常不包含月度粒度)
-            const chartBars = [40, 35, 30, 35, 50, 80, 95, 90, 60, 40, 35, 45].map(h => 
+            const chartBars = building.monthly_usage.map(h => 
                 `<div class="w-full bg-blue-500 rounded-t hover:bg-blue-600 transition-colors relative group" style="height: ${h}%">
                     <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 bg-slate-800 text-white text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100">${h}%</div>
                  </div>`
@@ -450,10 +441,12 @@
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
                 <div class="mb-8">
                     <h1 class="text-3xl font-bold text-slate-900 mb-4">Building Emissions Explorer</h1>
-                    <div class="p-4 bg-yellow-50 border border-yellow-200 rounded-lg mb-6 text-sm text-yellow-800">
-                        <i data-lucide="info" class="inline w-4 h-4 mr-1"></i>
-                        Displaying real data from NYC Open Data (LL84 2021). Search functionality is currently limited to the loaded dataset.
+                    <!-- FAKE SEARCH BAR (Visual Only) -->
+                    <div class="relative max-w-xl mb-6">
+                        <input type="text" placeholder="Search by Address, BBL, or ZIP Code..." class="w-full pl-12 pr-4 py-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none shadow-sm cursor-text">
+                        <i data-lucide="search" class="absolute left-4 top-3.5 h-5 w-5 text-slate-400"></i>
                     </div>
+
                 </div>
 
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -462,10 +455,11 @@
                             <div class="bg-slate-50 border-b border-slate-200 px-6 py-4 flex justify-between items-center">
                                 <div>
                                     <h2 class="text-xl font-bold text-slate-800">${building.address}</h2>
-                                    <p class="text-sm text-slate-500">ID: ${building.id} | Built ${building.year_built}</p>
+                                    <p class="text-sm text-slate-500">ID: ${building.id} | Built ${building.year_built} | ${building.occupancy}</p>
                                 </div>
                                 <div class="flex items-center space-x-2">
-                                    <span class="px-3 py-1 ${building.ll97_status === 'Violator' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'} font-bold rounded text-sm">${building.ll97_status}</span>
+                                    <span class="px-3 py-1 bg-red-100 text-red-700 font-bold rounded text-sm">LL97 Non-Compliant</span>
+                                    <span class="w-10 h-10 flex items-center justify-center bg-slate-900 text-white font-bold rounded text-lg">${building.grade}</span>
                                 </div>
                             </div>
                             
@@ -483,23 +477,60 @@
                                     </div>
                                     <div class="p-4 bg-slate-50 rounded-lg">
                                         <p class="text-xs text-slate-500 uppercase font-semibold">Primary Fuel</p>
-                                        <p class="text-lg font-bold text-slate-900 pt-1">Natural Gas</p>
+                                        <p class="text-lg font-bold text-slate-900 pt-1">${building.primary_fuel}</p>
                                     </div>
                                 </div>
-                                <!-- Charts omitted for brevity, same structure -->
-                                <h3 class="text-lg font-bold mb-4">Emissions Overview</h3>
-                                <div class="h-10 bg-slate-100 rounded-full overflow-hidden relative mb-4">
-                                    <div class="h-full bg-red-500 w-[80%] flex items-center justify-end pr-2 text-white text-xs font-bold">
-                                        ${building.actual_emissions} tons
+
+                                <h3 class="text-lg font-bold mb-4">Local Law 97 Compliance Path</h3>
+                                <div class="space-y-6">
+                                    <div>
+                                        <div class="flex justify-between text-sm mb-1">
+                                            <span class="font-medium text-slate-700">2024 Limit vs Actual</span>
+                                            <span class="text-red-600 font-bold">Over Limit by ${building.actual_emissions - building.limit_2024} tons</span>
+                                        </div>
+                                        <div class="h-10 bg-slate-100 rounded-full overflow-hidden relative">
+                                            <!-- Limit Marker at ~73% (620/845) -->
+                                            <div class="absolute top-0 bottom-0 border-r-2 border-dashed border-slate-400 z-10" style="left: 73%"></div>
+                                            <div class="absolute top-1 right-1/4 text-xs text-slate-500 -mt-6">Cap: ${building.limit_2024}</div>
+                                            
+                                            <!-- Actual Bar -->
+                                            <div class="h-full bg-red-500 w-full flex items-center justify-end pr-2 text-white text-xs font-bold">
+                                                Actual: ${building.actual_emissions}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="flex justify-between text-sm mb-1">
+                                            <span class="font-medium text-slate-700">2030 Strict Limit (Target: ${building.limit_2030})</span>
+                                            <span class="text-red-700 font-bold">Projected Massive Penalty</span>
+                                        </div>
+                                        <div class="h-10 bg-slate-100 rounded-full overflow-hidden relative">
+                                            <!-- Limit Marker at ~45% (380/845) -->
+                                            <div class="absolute top-0 bottom-0 border-r-2 border-dashed border-slate-400 z-10" style="left: 45%"></div>
+                                            <!-- Projection Bar -->
+                                            <div class="h-full bg-red-600 w-full opacity-70"></div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
-                    <!-- Sidebar info same as before -->
-                     <div class="space-y-6">
+
+                    <div class="space-y-6">
+                        <div class="bg-orange-50 border border-orange-200 rounded-xl p-6">
+                            <h3 class="font-bold text-orange-800 mb-2 flex items-center">
+                                <i data-lucide="alert-triangle" class="w-4 h-4 mr-2"></i> Retrofit Opportunity
+                            </h3>
+                            <p class="text-sm text-orange-700 mb-4">
+                                ${building.retrofit_desc}
+                            </p>
+                            <button class="w-full py-2 bg-white border border-orange-300 text-orange-700 font-bold rounded-lg hover:bg-orange-100 transition-colors">
+                                View Retrofit Cost Analysis
+                            </button>
+                        </div>
+
                         <div class="bg-white border border-slate-200 rounded-xl p-6">
-                            <h3 class="font-bold text-slate-800 mb-4">Monthly Usage (Electric)</h3>
+                            <h3 class="font-bold text-slate-800 mb-4">Monthly Usage (Normalized)</h3>
                             <div class="h-40 flex items-end justify-between space-x-2">
                                 ${chartBars}
                             </div>
@@ -513,12 +544,14 @@
         }
 
         function renderNeighborhood() {
-            // Keep static content for narrative
+            // 使用高保真社区伪数据
+            const data = DETAILED_NEIGHBORHOOD_MOCK;
+
             const steps = [
-                { title: "Heat Island", sub: "Low tree canopy + Concrete", icon: "sun" },
-                { title: "High AC Demand", sub: "Old, leaky buildings", icon: "wind" },
-                { title: "Energy Burden", sub: "High bills for low income", icon: "alert-triangle" },
-                { title: "Health Risk", sub: "Heat stroke & Stress", icon: "thermometer" }
+                { title: "Heat Island", sub: `Surface Temp ${data.surface_temp}`, icon: "sun" },
+                { title: "Inefficient Housing", sub: "Old, leaky buildings", icon: "home" },
+                { title: "Energy Burden", sub: data.energy_burden, icon: "zap" },
+                { title: "Health Impact", sub: `Asthma: ${data.asthma_rate}`, icon: "activity" }
             ];
 
             const chainHtml = steps.map((step, idx) => `
@@ -535,16 +568,57 @@
             return `
             <div class="max-w-7xl mx-auto px-4 py-10">
                 <div class="mb-10 border-b border-slate-200 pb-6">
-                    <div class="flex items-center space-x-3 mb-2">
-                        <h1 class="text-4xl font-extrabold text-slate-900">${NEIGHBORHOOD_DATA.name}</h1>
-                        <span class="px-3 py-1 bg-red-600 text-white text-xs font-bold uppercase rounded-full tracking-wide">High Priority Zone</span>
+                    <!-- FAKE SEARCH BAR (Visual Only) - ADDED HERE -->
+                    <div class="relative max-w-xl mb-8">
+                        <input type="text" placeholder="Search Neighborhoods (e.g. Mott Haven, Hunts Point)..." class="w-full pl-12 pr-4 py-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none shadow-sm cursor-text">
+                        <i data-lucide="search" class="absolute left-4 top-3.5 h-5 w-5 text-slate-400"></i>
                     </div>
-                    <p class="text-xl text-slate-500">${NEIGHBORHOOD_DATA.borough}, NY</p>
+
+                    <div class="flex items-center space-x-3 mb-2">
+                        <h1 class="text-4xl font-extrabold text-slate-900">${data.name}</h1>
+                        <span class="px-3 py-1 bg-red-600 text-white text-xs font-bold uppercase rounded-full tracking-wide">Priority Zone</span>
+                    </div>
+                    <p class="text-xl text-slate-500">${data.borough}, NY</p>
                 </div>
-                <!-- ... (Content same as before) ... -->
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 text-center">
+                        <div class="text-sm text-slate-500 font-semibold uppercase mb-2">Heat Vulnerability Index</div>
+                        <div class="text-5xl font-black text-red-600 mb-1">${data.hvi_score}</div>
+                        <div class="text-red-500 font-medium">Critical Risk Factor</div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 text-center">
+                        <div class="text-sm text-slate-500 font-semibold uppercase mb-2">Poverty Rate</div>
+                        <div class="text-5xl font-black text-slate-800 mb-1">${data.poverty_rate}</div>
+                        <div class="text-slate-500">Economic Vulnerability</div>
+                    </div>
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 text-center">
+                        <div class="text-sm text-slate-500 font-semibold uppercase mb-2">Tree Canopy Coverage</div>
+                        <div class="text-5xl font-black text-slate-800 mb-1">${data.tree_canopy}</div>
+                        <div class="text-slate-500">Environmental Deficit</div>
+                    </div>
+                </div>
+
+                <h2 class="text-2xl font-bold mb-6 text-slate-900">The Causal Chain of Vulnerability</h2>
                 <div class="bg-slate-50 p-8 rounded-2xl border border-slate-200 mb-12">
                     <div class="flex flex-col md:flex-row items-center justify-between gap-4 relative">
                         ${chainHtml}
+                    </div>
+                </div>
+
+                <h2 class="text-2xl font-bold mb-6 text-slate-900">Recommended Interventions</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="flex items-start p-6 bg-white border border-slate-200 rounded-xl hover:shadow-md transition-shadow">
+                        <div class="p-3 bg-green-50 text-green-600 rounded-lg mr-4"><i data-lucide="wind" class="w-6 h-6"></i></div>
+                        <div><h3 class="font-bold text-slate-900 mb-1">Heat Pumps</h3><p class="text-sm text-slate-600 leading-relaxed">Replace old gas boilers to provide both cooling and heating efficiently.</p></div>
+                    </div>
+                    <div class="flex items-start p-6 bg-white border border-slate-200 rounded-xl hover:shadow-md transition-shadow">
+                        <div class="p-3 bg-green-50 text-green-600 rounded-lg mr-4"><i data-lucide="building-2" class="w-6 h-6"></i></div>
+                        <div><h3 class="font-bold text-slate-900 mb-1">Envelope Retrofits</h3><p class="text-sm text-slate-600 leading-relaxed">Seal windows and insulate roofs to keep cool air inside.</p></div>
+                    </div>
+                    <div class="flex items-start p-6 bg-white border border-slate-200 rounded-xl hover:shadow-md transition-shadow">
+                        <div class="p-3 bg-green-50 text-green-600 rounded-lg mr-4"><i data-lucide="leaf" class="w-6 h-6"></i></div>
+                        <div><h3 class="font-bold text-slate-900 mb-1">Green Infrastructure</h3><p class="text-sm text-slate-600 leading-relaxed">Plant street trees to reduce ambient street temperature.</p></div>
                     </div>
                 </div>
             </div>`;
